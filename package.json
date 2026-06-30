@@ -1,0 +1,40 @@
+{
+  "name": "repoguide",
+  "version": "0.1.0",
+  "description": "Scan any codebase and generate onboarding docs automatically",
+  "type": "module",
+  "bin": {
+    "repoguide": "./bin/repoguide.js"
+  },
+  "main": "./dist/cli.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node ./bin/repoguide.js",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": ["cli", "onboarding", "codebase", "documentation", "mcp", "ai"],
+  "author": "Abram Manaka",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "commander": "^13.1.0",
+    "openai": "^4.86.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/M33p5t3r/repoguide-npm"
+  }
+}
