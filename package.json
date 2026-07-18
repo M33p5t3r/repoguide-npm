@@ -1,6 +1,6 @@
 {
   "name": "repoguide",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "Scan any codebase and generate onboarding docs automatically",
   "type": "module",
   "bin": {
