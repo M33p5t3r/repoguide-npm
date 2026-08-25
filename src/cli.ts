@@ -7,13 +7,22 @@
 
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { resolve } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { existsSync, statSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { OnboardingAgent } from "./agent.js";
 import { getProvider, PROVIDERS, DEFAULT_PROVIDER } from "./providers/index.js";
 import { RepoGuideError } from "./errors.js";
 import type { ScanResult, EntryPointsResult, FileContent } from "./context.js";
+
+// Single source of truth for the version: read it from package.json at runtime
+// so it never drifts from the published package version.
+const VERSION = (
+  JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../package.json"), "utf8")
+  ) as { version: string }
+).version;
 
 // ──── Readline Helper ────
 
@@ -46,6 +55,10 @@ async function getRepoPath(rl: ReturnType<typeof createRL>): Promise<string> {
     process.exit(0);
   }
 
+  return validateRepoPath(repoPath);
+}
+
+function validateRepoPath(repoPath: string): string {
   const resolved = resolve(repoPath);
 
   if (!existsSync(resolved)) {
@@ -76,7 +89,8 @@ async function getIgnorePatterns(rl: ReturnType<typeof createRL>): Promise<strin
 
 async function confirmDetection(
   rl: ReturnType<typeof createRL>,
-  scan: ScanResult
+  scan: ScanResult,
+  assumeYes = false
 ): Promise<boolean> {
   const detectedStack = scan.detected_stack ?? {};
 
@@ -91,6 +105,11 @@ async function confirmDetection(
     : "No specific stack detected";
 
   console.log(`\n  Detected: ${summary}`);
+
+  if (assumeYes) {
+    console.log("  Auto-accepted (non-interactive).");
+    return true;
+  }
 
   const confirm = (await prompt(rl, "  Is this correct? [Y/n]: ")).toLowerCase();
 
@@ -178,15 +197,31 @@ async function main(): Promise<void> {
   const program = new Command()
     .name("repoguide")
     .description("RepoGuide — Generate onboarding docs for any codebase")
+    .version(VERSION, "--version", "output the version number")
     .option(
       "--provider <name>",
       `LLM provider to use (${Object.keys(PROVIDERS).join(", ")})`,
       DEFAULT_PROVIDER
     )
     .option("--model <name>", "Override the default model for the chosen provider")
+    .option("--path <dir>", "Path to the repository (skips the interactive prompt)")
+    .option("--output <file>", "Output filename written into the repo", "ONBOARDING.md")
+    .option("--ignore <patterns>", "Comma-separated folders to ignore (skips the prompt)")
+    .option("--yes", "Skip confirmation prompts; run non-interactively (requires --path)")
+    .option("--non-interactive", "Alias for --yes")
     .parse();
 
-  const opts = program.opts<{ provider: string; model?: string }>();
+  const opts = program.opts<{
+    provider: string;
+    model?: string;
+    path?: string;
+    output: string;
+    ignore?: string;
+    yes?: boolean;
+    nonInteractive?: boolean;
+  }>();
+
+  const nonInteractive = Boolean(opts.yes || opts.nonInteractive);
 
   // Initialize provider
   let provider;
@@ -209,9 +244,26 @@ async function main(): Promise<void> {
   const rl = createRL();
 
   try {
-    // Get user input
-    const repoPath = await getRepoPath(rl);
-    const ignorePatterns = await getIgnorePatterns(rl);
+    // Get user input (flags override prompts; prompts remain the fallback)
+    let repoPath: string;
+    if (opts.path) {
+      repoPath = validateRepoPath(opts.path);
+    } else if (nonInteractive) {
+      console.log("  ✗ --path is required in non-interactive mode.");
+      return;
+    } else {
+      repoPath = await getRepoPath(rl);
+    }
+
+    let ignorePatterns: string[] | undefined;
+    if (opts.ignore !== undefined) {
+      const parsed = opts.ignore.split(",").map((p) => p.trim()).filter(Boolean);
+      ignorePatterns = parsed.length > 0 ? parsed : undefined;
+    } else if (nonInteractive) {
+      ignorePatterns = undefined;
+    } else {
+      ignorePatterns = await getIgnorePatterns(rl);
+    }
 
     console.log(`\n  Target: ${repoPath}`);
     console.log("  " + "─".repeat(46));
@@ -231,7 +283,7 @@ async function main(): Promise<void> {
       printScanSummary(scan);
 
       // Confirm detection
-      if (!(await confirmDetection(rl, scan))) {
+      if (!(await confirmDetection(rl, scan, nonInteractive))) {
         return;
       }
 
@@ -257,7 +309,7 @@ async function main(): Promise<void> {
 
       // Save
       const { saveOnboardingDoc } = await import("./output.js");
-      const outputPath = saveOnboardingDoc(repoPath, doc);
+      const outputPath = saveOnboardingDoc(repoPath, doc, opts.output);
       console.log(`\n  ✓ Saved to: ${outputPath}`);
       console.log(`\n  Done. Open ${outputPath} to review the onboarding document.`);
 
