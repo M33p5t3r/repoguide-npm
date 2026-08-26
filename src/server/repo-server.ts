@@ -273,6 +273,59 @@ function detectStack(rootPath: string): DetectedStack {
   };
 }
 
+/**
+ * Read package.json and return declared entry files, using the manifest's own
+ * truth instead of guessing filenames:
+ *   - the "main" field
+ *   - the script file referenced by scripts.start / scripts.dev
+ *     (e.g. "node service/app.js" -> "service/app.js")
+ * Returns repo-relative paths, de-duplicated, in priority order.
+ */
+function entryPointsFromPackageJson(rootPath: string): string[] {
+  const pkgPath = join(rootPath, "package.json");
+  if (!existsSync(pkgPath)) return [];
+
+  let data: { main?: unknown; scripts?: Record<string, unknown> };
+  try {
+    data = JSON.parse(readFileSync(pkgPath, "utf-8"));
+  } catch {
+    return [];
+  }
+
+  const candidates: string[] = [];
+
+  if (typeof data.main === "string" && data.main.trim()) {
+    candidates.push(data.main.trim());
+  }
+
+  const scripts = data.scripts;
+  if (scripts && typeof scripts === "object") {
+    for (const scriptName of ["start", "dev"]) {
+      const cmd = scripts[scriptName];
+      if (typeof cmd !== "string") continue;
+      // Pull the first token ending in a JS-ish extension out of the command.
+      for (const token of cmd.split(/\s+/)) {
+        if (/\.(js|ts|mjs|cjs)$/.test(token)) {
+          candidates.push(token);
+          break;
+        }
+      }
+    }
+  }
+
+  // De-duplicate while preserving order.
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const c of candidates) {
+    const norm = c.replace(/^\.\//, "");
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      ordered.push(norm);
+    }
+  }
+  return ordered;
+}
+
 // ──────────────────────────────────────────────
 // MCP SERVER SETUP
 // ──────────────────────────────────────────────
@@ -483,6 +536,28 @@ function handleDetectEntryPoints(args: { repo_path: string; detected_stack: stri
             framework,
             size: stat.size,
           });
+        } catch {
+          // Skip inaccessible
+        }
+      }
+    }
+  }
+
+  // Manifest-declared entries: trust package.json over filename guessing.
+  if (foundEntries.length === 0) {
+    for (const declared of entryPointsFromPackageJson(rootPath)) {
+      const fullPath = join(rootPath, declared);
+      if (existsSync(fullPath)) {
+        try {
+          const stat = statSync(fullPath);
+          if (stat.isFile()) {
+            foundEntries.push({
+              path: fullPath,
+              relative: declared,
+              framework: "node (package.json)",
+              size: stat.size,
+            });
+          }
         } catch {
           // Skip inaccessible
         }

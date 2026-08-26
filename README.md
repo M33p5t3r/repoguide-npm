@@ -29,7 +29,7 @@ An MCP server scans the directory tree, detects the tech stack from config files
 Based on what Pass 1 found, the agent reads only the files that matter — entry points, config files, READMEs. The LLM receives the full tree structure plus contents of key files, not the entire codebase.
 
 **Generation:**
-Everything gathered is sent to the configured LLM provider with a structured system prompt. The output is a comprehensive ONBOARDING.md written in a direct, specific tone with actual file names, function references, and code patterns.
+Everything gathered is sent to the configured LLM provider with a structured system prompt. Before generating, RepoGuide prints an approximate input-token estimate; in interactive mode it asks you to confirm before spending on the call. The output is a markdown document — by default an `ONBOARDING.md`, or a purpose-specific document when you pick a `--template` — written in a direct, specific tone with actual file names, function references, and code patterns.
 
 ---
 
@@ -95,6 +95,53 @@ RepoGuide scans the repo, shows what it detected, asks you to confirm, then gene
 
 ---
 
+## Non-Interactive Usage
+
+Every prompt can be replaced with a flag, so RepoGuide can run headlessly — in a script, a CI job, or a one-liner.
+
+| Flag | Purpose |
+|------|---------|
+| `--path <dir>` | Point at a repository without the interactive path prompt. |
+| `--ignore <a,b,c>` | Comma-separated folders to skip, instead of the ignore prompt. |
+| `--output <file>` | Output filename. Defaults to a name derived from the template. |
+| `--template <name>` | Document purpose — see [Templates](#templates) below. |
+| `--yes` / `--non-interactive` | Auto-accept stack detection and skip the generation confirmation. |
+| `--version` | Print the installed version and exit. |
+
+Combine `--path` with `--yes` to run with no prompts at all:
+
+```bash
+# Fully headless: scan, generate, and save with no interaction
+repoguide --path ./my-project --yes
+
+# Skip build folders and write to a custom filename
+repoguide --path ./my-project --ignore node_modules,dist --output DOCS.md --yes
+```
+
+The input-token estimate still prints under `--yes`, but generation proceeds without waiting for confirmation. `--yes` without `--path` exits with a clear message rather than hanging on the path prompt.
+
+---
+
+## Templates
+
+RepoGuide can produce different documents from the same repository, depending on what you need to understand. Pick one with `--template`; the default is an onboarding guide.
+
+| Template | Produces | Default filename | Best for |
+|----------|----------|------------------|----------|
+| `default` | Onboarding guide — overview, tech stack, architecture, setup, complexity | `ONBOARDING.md` | Getting a new developer productive |
+| `architecture` | System design — components, data & control flow, patterns, risk | `ARCHITECTURE.md` | Understanding structure before changing it |
+| `api` | Interface reference — public surface, inputs/outputs, usage, errors | `API.md` | Consuming a library or service |
+| `security` | Security review — attack surface, auth, input handling, secrets | `SECURITY.md` | Assessing risk and attack surface |
+
+```bash
+repoguide --path ./my-project --template architecture
+repoguide --path ./my-project --template security --yes
+```
+
+When `--output` is omitted, the filename derives from the template (shown above) so the document's name matches its purpose. Passing `--output` explicitly always overrides this.
+
+---
+
 ## Architecture
 
 ```
@@ -107,8 +154,8 @@ RepoGuide scans the repo, shows what it detected, asks you to confirm, then gene
 │  4. Confirm with user                               │
 │  5. Call detect_entry_points → get reading list      │
 │  6. Call read_file on each entry point               │
-│  7. Send everything to LLM → generate markdown       │
-│  8. Save ONBOARDING.md to the target repo            │
+│  7. Send to LLM with chosen template → markdown      │
+│  8. Save {template}.md to the target repo            │
 └────────────┬──────────────────────┬─────────────────┘
              │ MCP Protocol         │ LLM Call
              ▼                      ▼
@@ -150,7 +197,7 @@ repoguide-npm/
 |------|---------|-----------|
 | `scan_repo` | Walk directory tree, detect stack from config files, count file types | Zero (pure Node) |
 | `read_file` | Read a specific file with max line guard | Proportional to file size |
-| `detect_entry_points` | Suggest key files based on detected frameworks | Zero (pure Node) |
+| `detect_entry_points` | Suggest key files based on detected frameworks, falling back to `package.json` (`main`/`scripts`) for framework-less Node projects | Zero (pure Node) |
 
 ### LLM Providers
 

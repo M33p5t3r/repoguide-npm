@@ -10,10 +10,19 @@ import { stdin, stdout } from "node:process";
 import { resolve, dirname, join } from "node:path";
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { OnboardingAgent } from "./agent.js";
 import { getProvider, PROVIDERS, DEFAULT_PROVIDER } from "./providers/index.js";
 import { RepoGuideError } from "./errors.js";
+import {
+  TEMPLATE_NAMES,
+  DEFAULT_TEMPLATE,
+  TEMPLATE_DEFAULT_FILENAME,
+  getSystemPrompt,
+  buildContext,
+  buildUserMessage,
+  estimateTokens,
+} from "./context.js";
 import type { ScanResult, EntryPointsResult, FileContent } from "./context.js";
 
 // Single source of truth for the version: read it from package.json at runtime
@@ -205,8 +214,19 @@ async function main(): Promise<void> {
     )
     .option("--model <name>", "Override the default model for the chosen provider")
     .option("--path <dir>", "Path to the repository (skips the interactive prompt)")
-    .option("--output <file>", "Output filename written into the repo", "ONBOARDING.md")
+    .option(
+      "--output <file>",
+      "Output filename written into the repo (default: derived from template, e.g. ONBOARDING.md)"
+    )
     .option("--ignore <patterns>", "Comma-separated folders to ignore (skips the prompt)")
+    .addOption(
+      new Option(
+        "--template <name>",
+        "Output template / document purpose"
+      )
+        .choices(TEMPLATE_NAMES)
+        .default(DEFAULT_TEMPLATE)
+    )
     .option("--yes", "Skip confirmation prompts; run non-interactively (requires --path)")
     .option("--non-interactive", "Alias for --yes")
     .parse();
@@ -215,8 +235,9 @@ async function main(): Promise<void> {
     provider: string;
     model?: string;
     path?: string;
-    output: string;
+    output?: string;
     ignore?: string;
+    template: string;
     yes?: boolean;
     nonInteractive?: boolean;
   }>();
@@ -302,16 +323,33 @@ async function main(): Promise<void> {
       const { fileContents, skipped } = await agent.readKeyFiles(entryPoints);
       printFileResults(fileContents, skipped);
 
+      // Estimate input tokens before spending anything on the LLM call
+      const payload =
+        getSystemPrompt(opts.template) +
+        buildUserMessage(buildContext(scan, entries, fileContents));
+      const estTokens = estimateTokens(payload);
+      console.log(`\n  ≈ ${estTokens.toLocaleString()} input tokens (approximate)`);
+
+      if (!nonInteractive) {
+        const proceed = (await prompt(rl, "  Continue with generation? [Y/n]: ")).toLowerCase();
+        if (proceed === "n" || proceed === "no") {
+          console.log("  Aborted before generation.");
+          return;
+        }
+      }
+
       // Generate
-      console.log("\n  ⏳ Generating onboarding document...");
-      const doc = await agent.generateOnboardingDoc(scan, entries, fileContents);
+      console.log(`\n  ⏳ Generating ${opts.template} document...`);
+      const doc = await agent.generateOnboardingDoc(scan, entries, fileContents, opts.template);
       console.log("  ✓ Document generated");
 
-      // Save
+      // Save (filename derives from template unless --output was given)
       const { saveOnboardingDoc } = await import("./output.js");
-      const outputPath = saveOnboardingDoc(repoPath, doc, opts.output);
+      const outputName =
+        opts.output ?? TEMPLATE_DEFAULT_FILENAME[opts.template] ?? "ONBOARDING.md";
+      const outputPath = saveOnboardingDoc(repoPath, doc, outputName);
       console.log(`\n  ✓ Saved to: ${outputPath}`);
-      console.log(`\n  Done. Open ${outputPath} to review the onboarding document.`);
+      console.log(`\n  Done. Open ${outputPath} to review the generated document.`);
 
     } catch (err) {
       if (err instanceof RepoGuideError) {

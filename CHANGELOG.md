@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — 2026-08-26
+
+### Added
+- `--template <name>` — choose the document's purpose. Four purpose-oriented presets: `default` (onboarding guide), `architecture` (system design and data flow), `api` (public interface reference), and `security` (attack surface and security review). Defaults to `default`, which is unchanged from previous releases.
+- Input-token estimate before generation. After the files are read, RepoGuide prints an approximate input-token count and, in interactive mode, asks for confirmation before spending on the LLM call. Under `--yes` the estimate still prints but generation proceeds without prompting.
+- Entry-point detection now falls back to `package.json` for Node projects with no recognized framework, reading the `main` field and the file referenced by `scripts.start`/`scripts.dev`. Previously such projects could yield zero entry points and a thin document.
+
+### Changed
+- When `--output` is not given, the default filename now derives from the template (`ONBOARDING.md`, `ARCHITECTURE.md`, `API.md`, `SECURITY.md`) so the filename matches the document's purpose. An explicit `--output` always takes precedence.
+
 ## [0.2.0] — 2026-08-13
 
 ### Added

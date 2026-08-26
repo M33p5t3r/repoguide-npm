@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { MCPConnectionError, MCPToolError, ScanError } from "./errors.js";
 import type { LLMProvider } from "./providers/base.js";
 import {
-  SYSTEM_PROMPT,
+  getSystemPrompt,
   buildContext,
   buildUserMessage,
   type ScanResult,
@@ -215,11 +215,12 @@ export class OnboardingAgent {
   async generateOnboardingDoc(
     scan: ScanResult,
     entries: EntryPointsResult,
-    fileContents: FileContent[]
+    fileContents: FileContent[],
+    template: string = "default"
   ): Promise<string> {
     const context = buildContext(scan, entries, fileContents);
     const userMessage = buildUserMessage(context);
-    return this.provider.generate(SYSTEM_PROMPT, userMessage, MAX_TOKENS);
+    return this.provider.generate(getSystemPrompt(template), userMessage, MAX_TOKENS);
   }
 
   // ──── FULL PIPELINE ────

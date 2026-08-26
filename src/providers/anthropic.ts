@@ -24,8 +24,9 @@ export class AnthropicProvider implements LLMProvider {
       return (
         "ANTHROPIC_API_KEY not set.\n" +
         "  Get your key at: https://console.anthropic.com/\n" +
-        "    Windows:   set ANTHROPIC_API_KEY=sk-ant-...\n" +
-        "    Mac/Linux: export ANTHROPIC_API_KEY=sk-ant-..."
+        "    PowerShell: $env:ANTHROPIC_API_KEY=\"sk-ant-...\"\n" +
+        "    CMD:        set ANTHROPIC_API_KEY=sk-ant-...\n" +
+        "    Mac/Linux:  export ANTHROPIC_API_KEY=sk-ant-..."
       );
     }
     return null;

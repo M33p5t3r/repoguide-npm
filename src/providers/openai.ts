@@ -24,8 +24,9 @@ export class OpenAIProvider implements LLMProvider {
       return (
         "OPENAI_API_KEY not set.\n" +
         "  Get your key at: https://platform.openai.com/api-keys\n" +
-        "    Windows:   set OPENAI_API_KEY=sk-...\n" +
-        "    Mac/Linux: export OPENAI_API_KEY=sk-..."
+        "    PowerShell: $env:OPENAI_API_KEY=\"sk-...\"\n" +
+        "    CMD:        set OPENAI_API_KEY=sk-...\n" +
+        "    Mac/Linux:  export OPENAI_API_KEY=sk-..."
       );
     }
     return null;
